@@ -1,0 +1,924 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Agentic Geometric Perception</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="An agent uses test-time computation to search over the inference procedure itself, writing a program tailored to each input.">
+<style>
+/* Layout: one plain column of 760px, one typeface, black on white, hairlines only. NVIDIA green is the only highlight (the agent, the active control, links); red marks the less accurate output. */
+:root {
+  color-scheme: light;   /* one fixed light scheme, also for viewers in dark mode */
+  --bg: #ffffff; --ink: #111111; --gray: #6b6b6b; --line: #d9d9d9; --faint: #f3f3f3; --red: #b3261e;
+  --green: #76b900; --hl: rgba(118, 185, 0, 0.22); --fail: #b3261e; --fail-solid: #b3261e;
+  --term-bg: #141414; --term-fg: #cfcfcf; --term-hi: #f2f2f2; --term-dim: #8c8c8c; --term-rule: #333333; --term-err: #f08c84;
+  --sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.6 var(--sans) }
+img { max-width: 100%; display: block }
+[hidden] { display: none !important }
+a, summary { color: var(--ink); text-decoration: underline; text-decoration-color: var(--green); text-decoration-thickness: 2px; text-underline-offset: 3px }
+main { max-width: 992px; margin: 0 auto; padding-block: 56px 80px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)) }
+/* the title stays on one line: its size follows the width of the screen up to the desktop size */
+h1 { font-size: min(2.35rem, calc((100vw - 32px) / 18.5)); white-space: nowrap; line-height: 1.15; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 14px }
+h1 .t-chev { height: 0.74em; width: auto; vertical-align: baseline; margin-right: 0.1em }
+h1 .t-loop { height: 1.35em; width: auto; vertical-align: -0.36em; margin-right: 0.16em }
+h1 .t-cur { display: inline-block; width: 0.42em; height: 0.74em; margin-left: 0.14em; background: var(--green); vertical-align: baseline; animation: blink 1.1s steps(1) infinite }
+@keyframes blink { 50% { opacity: 0 } }
+@media (prefers-reduced-motion: reduce) { h1 .t-cur { animation: none } }
+h2 { font-size: 1.5rem; line-height: 1.25; font-weight: 700; letter-spacing: -0.01em; margin: 72px 0 16px; padding-top: 28px; border-top: 1px solid var(--line) }
+h3 { font-size: 1rem; line-height: 1.4; font-weight: 700; margin: 0 }
+.findings { margin-top: 20px }
+.cmp { margin-top: 20px; border-bottom: 1px solid var(--line) }
+.cr { display: grid; grid-template-columns: 124px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr); gap: 0 20px; padding: 12px 0; border-top: 1px solid var(--line); font-size: 0.875rem; line-height: 1.45 }
+.cr b { font-weight: 400; font-size: 0.8125rem; color: var(--gray) }
+.cr span { color: var(--gray) } .cr span:last-child { color: var(--ink) }
+.cr.ch { border-top: 0; padding: 0 0 10px; border-bottom: 2px solid var(--ink) } .cr.ch span { color: var(--ink); font-weight: 700; font-size: 1rem; line-height: 1.3 }
+.cr.ch + .cr { border-top: 0 }
+.specs { margin-top: 20px }
+.spec { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 8px 32px; padding: 20px 0; border-top: 1px solid var(--line) }
+.spec:last-child { padding-bottom: 0 }
+.spec h3 { font-size: 1.0625rem; line-height: 1.35 }
+.kv { margin: 0; display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 7px 16px; font-size: 0.9375rem; line-height: 1.45 }
+.kv dt { color: var(--gray) } .kv dd { margin: 0 }
+ul.tl { list-style: none; margin: 0 0 10px; padding: 0; columns: 2; column-gap: 24px; font-size: 0.9375rem; line-height: 1.45 }
+ul.tl li { break-inside: avoid; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; padding-bottom: 7px }
+ul.tl span { color: var(--gray); font-size: 0.8125rem }
+.spec p { margin: 0 }
+.finding { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 10px 32px; padding: 22px 0; border-top: 1px solid var(--line) }
+.finding h3 { grid-column: 1 / -1; font-size: 1.1875rem; line-height: 1.3 }
+.finding h3 + p { grid-column: 1 / -1 }
+.finding .viz, .finding .links { margin-top: 2px }
+.finding:first-child { border-top: 0; padding-top: 0 }
+.finding p { margin: 0; color: var(--gray) }
+.viz { margin-top: 14px; font-size: 0.75rem; line-height: 1.35; color: var(--gray) }
+.viz .tl { display: block; margin-bottom: 3px }
+.viz .rail { position: relative; display: block; height: 12px }
+.vcap { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 2px 12px }
+.lg { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap }
+.d { display: inline-block; width: 9px; height: 9px; border-radius: 50%; box-sizing: border-box }
+.d.ex { background: var(--gray) } .d.or { border: 2px solid var(--ink); background: var(--bg) } .d.ag { background: var(--green) }
+.trk { margin-bottom: 10px; padding-right: 10px }
+.trk .rail { margin: 0 5px; background: linear-gradient(var(--line), var(--line)) center / 100% 1px no-repeat }
+.trk .rail .d { position: absolute; top: 1.5px; transform: translateX(-50%) }
+.pp { margin-bottom: 12px }
+.pr { display: grid; grid-template-columns: repeat(4, 48px); gap: 6px; margin-top: 4px }
+.pr b { font-weight: 700; text-align: center; padding: 3px 0; border: 1px solid var(--gray); color: var(--gray) }
+.pr.own b { border: 2px solid var(--green); color: var(--ink) }
+.pr.same { position: relative }
+.pr .th { border: 1px solid var(--line) }
+.hb { display: grid; grid-template-columns: minmax(0, 1fr) 2.6em; column-gap: 8px; align-items: center; margin-bottom: 7px }
+.hb .tl { grid-column: 1 / -1 }
+.hb .rail { height: 8px } .hb .rail i { display: block; height: 100% }
+.hb .g0 { background: var(--line) } .hb .g1 { background: var(--gray) } .hb .g2 { background: var(--green); opacity: 0.45 } .hb .g3 { background: var(--green) }
+.hb .val { font-variant-numeric: tabular-nums; text-align: right; color: var(--ink) }
+.dv { margin-bottom: 9px }
+.dv .rail { height: 16px; background: linear-gradient(var(--ink), var(--ink)) 30% 50% / 1px 16px no-repeat }
+.dv .rail i { position: absolute; top: 4px; height: 8px }
+.dv .add { background: var(--fail); right: 70% }
+.dv .rem { background: var(--green); left: 30% }
+.sq { display: inline-block; width: 9px; height: 9px } .sq.add { background: var(--fail) } .sq.rem { background: var(--green) }
+.xu { margin-top: 11px }
+.xm { display: block; margin-bottom: 4px } .xm b { color: var(--ink); font-weight: 700 }
+.xr { display: grid; grid-template-columns: 128px minmax(0, 1fr) 2.8em; column-gap: 8px; align-items: center; margin-bottom: 3px }
+.xr .rail { height: 8px; background: var(--faint) } .xr .rail i { display: block; height: 100%; background: var(--green) }
+.xr .val { font-variant-numeric: tabular-nums; text-align: right; color: var(--ink) }
+.links { list-style: none; margin: 12px 0 0; padding: 0; font-size: 0.75rem; line-height: 1.4; color: var(--gray) }
+.links li { padding: 5px 0 5px 10px; border-left: 2px solid var(--green); margin-bottom: 6px }
+.links b { display: block; color: var(--ink); font-weight: 400 }
+.links b::before { content: "used for "; color: var(--gray) }
+p { margin: 0 0 14px }
+.gray { color: var(--gray) }
+.lead { font-size: 1.1875rem; line-height: 1.5; margin-top: 28px }
+.small { font-size: 0.875rem; line-height: 1.5 }
+.authors { margin: 18px 0 8px; line-height: 1.7 }
+.authors span { white-space: nowrap }
+.authors a { text-decoration: none } .authors a:hover { text-decoration: underline; text-decoration-color: var(--green); text-decoration-thickness: 2px }
+.authors sup, .affil sup { font-size: 0.7em; margin-left: 1px; color: var(--gray) }
+.affil { display: flex; flex-wrap: wrap; gap: 2px 20px; color: var(--gray); font-size: 0.875rem; margin: 0 }
+.affil sup { margin: 0 2px 0 0 }
+.plinks { margin: 18px 0 0; display: flex; flex-wrap: wrap; gap: 8px }
+.btn { display: inline-block; padding: 6px 18px; border: 1px solid var(--ink); color: var(--ink); font-size: 0.9375rem; font-weight: 700; line-height: 1.4; text-decoration: none }
+.btn:hover { background: var(--hl) }
+/* numbered citations and the list of references */
+a.c { font-size: 0.75em; color: var(--gray); text-decoration: none; margin-left: 2px; white-space: nowrap } a.c:hover { color: var(--ink) }
+.refs { margin: 14px 0 0; padding-left: 2.4em; font-size: 0.8125rem; line-height: 1.5; color: var(--gray) }
+.refs li { padding: 2px 4px; margin-bottom: 3px } .refs li span { color: var(--ink) } .refs li:target { background: var(--hl) }
+.refs.short li:nth-child(n+6) { display: none }
+.more { margin: 8px 0 0 2.4em; font-size: 0.8125rem; font-weight: 700; text-decoration: underline; text-decoration-color: var(--green); text-decoration-thickness: 2px; text-underline-offset: 3px }
+.num { font-variant-numeric: tabular-nums }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left }
+button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--green); outline-offset: 2px }
+
+/* text tabs */
+.tabs { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 20px 0 12px }
+.tabs button { color: var(--gray); padding: 2px 0; border-bottom: 2px solid transparent }
+.tabs button:hover { color: var(--ink) }
+.tabs button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--green) }
+.tabs .lbl { color: var(--gray) }
+/* a choice among a few options: one row of equal cells, the chosen one filled */
+.tabs.seg { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin: 10px 0 16px; border: 1px solid var(--line) }
+.tabs.seg button { color: var(--ink); font-size: 0.875rem; text-align: center; padding: 7px 6px; border: 0; border-left: 1px solid var(--line) }
+.tabs.seg button:first-child { border-left: 0 }
+.tabs.seg button:hover { background: rgba(0, 0, 0, 0.04) }
+.tabs.seg button[aria-pressed="true"] { background: var(--hl); font-weight: 700 }
+@media (max-width: 640px) {
+  .tabs.seg { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .tabs.seg button { padding: 9px 6px }
+  .tabs.seg button:nth-child(odd) { border-left: 0 }
+  .tabs.seg button:nth-child(n+3) { border-top: 1px solid var(--line) }
+}
+/* the last group holds the failure cases */
+#g-tabs button:last-child { color: var(--red) }
+#g-tabs button:last-child[aria-pressed="true"] { background: rgba(179, 38, 30, 0.12) }
+/* the eleven groups of examples: four cells per row, the last group closes the third row */
+@media (min-width: 641px) {
+  #g-tabs { margin-top: 20px }
+  #g-tabs button:nth-child(4n+1) { border-left: 0 }
+  #g-tabs button:nth-child(n+5) { border-top: 1px solid var(--line) }
+  #g-tabs button:last-child { grid-column: span 2 }
+}
+
+/* session replay */
+.player { width: min(1120px, calc(100vw - 32px), 160vh); margin: 14px 0 0 50%; transform: translateX(-50%); border: 1px solid var(--line) }
+.p-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 24px; align-items: center; padding: 12px 14px }
+.picker { display: flex; flex-wrap: wrap; gap: 7px }
+.picker button { width: 58px; opacity: 0.5; border: 1px solid var(--line) }
+.picker button:hover { opacity: 0.8 }
+.picker button[aria-pressed="true"] { opacity: 1; outline: 2px solid var(--green); outline-offset: 1px }
+.th { aspect-ratio: 16 / 9; overflow: hidden; background: var(--faint); display: block }
+.th img, .th svg { width: 100%; height: 100%; object-fit: cover; display: block }
+.why { margin: 0; min-height: 3.9em; font-size: 0.875rem; line-height: 1.4; color: var(--gray) }
+.why b { display: block; color: var(--ink); font-size: 1rem; margin-bottom: 1px }
+.work { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line) }
+.term { background: var(--term-bg); color: var(--term-fg); font: 0.75rem/1.55 var(--mono); padding: 12px 14px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; min-height: 0; height: 100%; position: relative }
+.term-wrap { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--term-bg) }
+.term-wrap .lines { position: absolute; inset: 0 }
+.term .l { white-space: pre-wrap; overflow-wrap: anywhere; flex: none }
+.term .l.c { color: var(--term-fg) }
+.term .l.c .p { color: var(--green) }
+.term .l.c .more, .term .l.o, .term .l.wait { color: var(--term-dim) }
+.term .l.o { padding-left: 1.2em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.term .l.o.err { color: var(--term-err) }
+.term .l.m { font: 0.8125rem/1.5 var(--sans); color: var(--term-hi); border-left: 2px solid var(--green); padding: 2px 0 2px 10px; margin: 8px 0 }
+.term .l.m.typing::after { content: ""; display: inline-block; width: 0.5em; height: 1em; background: var(--green); vertical-align: -0.15em; margin-left: 2px }
+.term-foot { background: var(--term-bg); color: var(--term-dim); font: 0.75rem/1.4 var(--sans); padding: 0 14px 10px; flex: none }
+.term-foot .bar { height: 2px; background: var(--term-rule); margin-bottom: 8px }
+.term-foot .bar i { display: block; height: 100%; width: 0; background: var(--green); transition: width .2s linear }
+.view { min-width: 0; display: flex; flex-direction: column }
+.stage-box { position: relative }
+.stage { position: relative; aspect-ratio: 16 / 9; background: var(--faint); overflow: hidden }
+.stage .layer { position: absolute; inset: 0; opacity: 0; transition: opacity .35s }
+.stage .layer.on { opacity: 1 }
+.stage .layer img.alt { position: absolute; inset: 0; opacity: 0; transition: opacity .35s }
+.stage .layer.b img.alt { opacity: 1 }
+.stage img, .stage svg { width: 100%; height: 100%; object-fit: cover; display: block }
+.tag { position: absolute; left: 0; top: 0; background: rgba(0, 0, 0, 0.72); color: #fff; font-size: 0.75rem; line-height: 1; padding: 7px 10px }
+.tag.agent { background: var(--green); color: #000 }
+.pip { position: absolute; right: 10px; bottom: 10px; width: 32%; aspect-ratio: 16 / 9; overflow: hidden; background: var(--faint); border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45); opacity: 0; transition: opacity .35s; pointer-events: none }
+.pip.on { opacity: 1 }
+.pip img, .pip svg { width: 100%; height: 100%; object-fit: cover; display: block }
+.pip span { position: absolute; left: 0; top: 0; background: var(--fail-solid); color: #fff; font-size: 0.6875rem; line-height: 1; padding: 5px 7px }
+.pip.plain span { background: rgba(0, 0, 0, 0.72) }
+.pip .lg { position: absolute; left: 0; bottom: 0; display: flex; gap: 9px; background: rgba(0, 0, 0, 0.72); color: #fff; font-size: 0.6875rem; line-height: 1; padding: 5px 7px; white-space: nowrap }
+.pip .lg b { font-weight: 400; display: flex; align-items: center; gap: 4px }
+.pip .lg i { width: 7px; height: 7px; border-radius: 50% }
+.tag.bad { background: var(--fail-solid); color: #fff }
+.ov-t { position: absolute; transform: translate(-50%, -50%); color: #fff; font-weight: 700; font-size: clamp(0.7rem, 1.6vw, 0.9rem); line-height: 1.2; text-align: center; text-shadow: 0 0 5px rgba(0, 0, 0, 0.9) }
+.ov-e { position: absolute; transform: translate(-50%, -50%); border: 1.5px dashed #fff; border-radius: 50% }
+.caption { margin: 0; padding: 10px 14px; min-height: 5.1em; font-size: 0.875rem; line-height: 1.45; border-top: 1px solid var(--line) }
+.caption b.bad { color: var(--fail) }
+.film { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 12px 14px 0 }
+.film button { display: flex; flex-direction: column; gap: 5px; font-size: 0.75rem; line-height: 1.3; color: var(--gray); min-width: 0; border-top: 3px solid var(--line); padding-top: 6px }
+.film .th { border: 1px solid var(--line) }
+.film button.done { border-top-color: var(--green) }
+.film button.now { border-top-color: var(--green); color: var(--ink); font-weight: 700 }
+.film button.bad.done, .film button.bad.now { border-top-color: var(--fail) }
+.score { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 22px; padding: 12px 14px 14px; font-size: 0.875rem; line-height: 1.45; color: var(--gray) }
+.score .s-m { color: var(--ink); font-weight: 700 }
+.score .s-v { white-space: nowrap }
+.score b { color: var(--ink); font-size: 1rem; font-variant-numeric: tabular-nums; margin-left: 4px }
+.ctl { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 12px 14px 2px; position: relative }
+.ctl button { flex: none; width: 40px; height: 40px; display: grid; place-items: center; color: var(--ink); border: 1px solid var(--line); border-radius: 50% }
+.ctl button:hover { border-color: var(--ink) }
+.ctl #g-play { width: 48px; height: 48px; background: var(--green); border-color: var(--green); color: #000 }
+.ctl #g-play:hover { filter: brightness(0.93) }
+.ctl svg { width: 16px; height: 16px; fill: currentColor; display: block }
+.ctl #g-play svg { width: 20px; height: 20px }
+.ctl .where { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); color: var(--gray); font-size: 0.75rem; white-space: nowrap }
+@media (max-width: 860px) {
+  .player { width: 100%; margin-left: 0; transform: none }
+  .p-head { grid-template-columns: minmax(0, 1fr) }
+  .work { grid-template-columns: minmax(0, 1fr) }
+  .term-wrap { height: 13rem; order: 2 }
+}
+
+/* figure of the three paradigms */
+.fig { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr); grid-template-rows: repeat(3, auto); margin: 12px 0 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line) }
+/* the eight parts of a column sit on shared rows, so that inputs, arrows and outputs line up across the columns */
+.pg { display: grid; grid-row: span 3; grid-template-rows: subgrid; justify-items: center; align-items: center; padding: 22px 16px 20px; border-left: 1px solid var(--line); min-width: 0 }
+.pg:first-child { border-left: 0 }
+.pg h3 { justify-self: start; align-self: start; margin-bottom: 18px }
+.pg svg { display: block; width: 100%; height: auto; justify-self: center; overflow: visible }
+.pg svg text { font-size: 13px; fill: var(--ink); text-anchor: middle }
+.pg svg .b { font-weight: 700 } .pg svg .m { font-style: italic }
+.pg svg .s { font-size: 11px; fill: var(--gray) } .pg svg .k { fill: var(--ink) } .pg svg .l { text-anchor: start }
+.pg svg .ar { stroke: var(--ink); stroke-width: 1 } .pg svg .bx { fill: none; stroke: var(--ink); stroke-width: 1 }
+.vline { position: relative; display: block; width: 1px; height: 24px; background: var(--ink); margin: 10px 0 17px }
+.vline::after { content: ""; position: absolute; top: 100%; left: 50%; width: 0; height: 0; margin-left: -4px; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 7px solid var(--ink) }
+.proc { width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px }
+.node { border: 1px solid var(--ink); padding: 11px 16px; font-size: 0.875rem; line-height: 1.35; text-align: center; max-width: 230px }
+.node small { display: block; font-size: 0.75rem; color: var(--gray); margin-top: 2px }
+.same { font-size: 0.75rem; line-height: 1.35; color: var(--gray); text-align: center; max-width: 250px }
+.prog { border: 2px solid var(--green); padding: 10px 14px 9px; width: 100%; max-width: 270px }
+.prog .cap { font-size: 0.75rem; color: var(--gray); margin-bottom: 5px }
+.prog ol { list-style: none; margin: 0; padding: 0; counter-reset: s; font-size: 0.8125rem; line-height: 1.35; min-height: 5.2em }
+.prog li { counter-increment: s; display: grid; grid-template-columns: 1.4em minmax(0, 1fr); padding: 2px 0; animation: rise .45s both }
+.prog li:nth-child(2) { animation-delay: .25s } .prog li:nth-child(3) { animation-delay: .5s }
+.prog li::before { content: counter(s); font-weight: 700; color: var(--ink); border-bottom: 2px solid var(--green); width: 0.8em; height: 1.25em }
+@keyframes rise { from { opacity: 0; transform: translateY(4px) } to { opacity: 1; transform: none } }
+.out { font-size: 0.875rem; font-weight: 700 }
+.pg dl { justify-self: stretch; align-self: start; margin: 20px 0 0; padding-top: 14px; border-top: 1px solid var(--line); font-size: 0.875rem; line-height: 1.4 }
+.pg dt { font-size: 0.75rem; color: var(--gray) }
+.pg dd { margin: 0 0 9px }
+.pg dd:last-child { margin-bottom: 0 }
+.pg dd.hl { font-weight: 700; width: fit-content; border-bottom: 2px solid var(--green) }
+/* the first diagram has no side branch, so its box is narrower and drawn at the same scale as the others */
+.pg svg.nar { width: 70%; max-width: 154px }
+/* narrow screens: the two existing paradigms share the first row, and ours takes the full width below */
+@media (max-width: 860px) {
+  .fig { grid-template-columns: minmax(0, 140fr) minmax(0, 214fr); grid-template-rows: repeat(6, auto) }
+  .pg { border-left: 0; padding-left: 0; padding-right: 0; justify-items: start }
+  .pg:nth-child(2) { border-left: 1px solid var(--line); padding-left: 14px }
+  .pg.ours { grid-column: 1 / -1; border-top: 1px solid var(--line) }
+  .pg svg.nar { width: 100% }
+  .pg.ours dl { display: grid; grid-template-rows: auto auto; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); column-gap: 16px }
+  .pg.ours dd { margin-bottom: 0 }
+}
+@media (prefers-reduced-motion: reduce) { .prog li { animation: none } }
+
+/* tables */
+.scroll { overflow-x: auto }
+table { border-collapse: collapse; width: 100%; font-size: 0.875rem; line-height: 1.45; font-variant-numeric: tabular-nums }
+th, td { padding: 7px 14px 7px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line) }
+th { font-weight: 400; color: var(--gray) }
+table.nums td:not(:first-child), table.nums th:not(:first-child) { text-align: right; white-space: nowrap; padding: 7px 0 7px 14px }
+td.best { font-weight: 700 }
+
+/* chart */
+.sum { margin-top: 10px }
+.sum .row { padding: 5px 0; font-size: 0.875rem }
+.chart { margin-top: 6px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: repeat(11, auto); grid-auto-flow: column; column-gap: 40px }
+.row.head.db { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line) } .row.head.db .name { color: var(--ink) }
+.row { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; align-items: center; padding: 3px 0; font-size: 0.8125rem; line-height: 1.2 }
+.row.head { color: var(--gray); font-size: 0.75rem; padding-bottom: 6px }
+.row .name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.row .name span { color: var(--gray); display: block; font-size: 0.6875rem; overflow: hidden; text-overflow: ellipsis }
+/* the track fills the height of its row, so that the vertical lines stay continuous when a row is stretched by its neighbour in the other column */
+.track { position: relative; min-height: 20px; align-self: stretch }
+.track .grid, .track .one { position: absolute; top: -9px; bottom: -9px; width: 1px; background: var(--line) }
+.track .one { background: var(--ink) }
+.track .bar { position: absolute; top: calc(50% - 5px); height: 10px; background: var(--green); border-radius: 0 5px 5px 0; transition: left .5s cubic-bezier(.2, .7, .2, 1), width .5s cubic-bezier(.2, .7, .2, 1) }
+.track .bar.loss { background: var(--fail); border-radius: 5px 0 0 5px }
+.track .end { position: absolute; top: calc(50% - 10px); line-height: 20px; padding-left: 7px; white-space: nowrap; font-variant-numeric: tabular-nums; transition: left .5s cubic-bezier(.2, .7, .2, 1) }
+.track .end.loss { color: var(--fail) }
+.track .tick { position: absolute; top: calc(50% - 10px); transform: translateX(-50%); line-height: 20px; font-variant-numeric: tabular-nums }
+mark { background: var(--hl); color: inherit; padding: 1px 0; -webkit-box-decoration-break: clone; box-decoration-break: clone }
+details { margin-top: 18px }
+summary { cursor: pointer; width: fit-content }
+.fold { margin-top: 22px }
+.fold > summary { font-weight: 700; padding: 4px 0 }
+.fold > summary::marker { color: var(--green) }
+.fold[open] > summary { margin-bottom: 18px }
+.folds .fold { margin-top: 0; padding: 4px 0 }
+.folds .fold[open] > summary { margin-bottom: 8px }
+.folds .fold > p { margin: 0 0 4px }
+details .scroll { margin-top: 10px }
+pre { margin: 0; padding: 14px 16px; background: var(--faint); overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 0.8125rem/1.6 var(--mono) }
+
+@media (max-width: 640px) {
+  h2 { font-size: 1.3rem; margin-top: 56px }
+  .finding { grid-template-columns: minmax(0, 1fr) }
+  .spec { grid-template-columns: minmax(0, 1fr) }
+  /* each criterion becomes a heading, followed by one line per paradigm with its name on the left */
+  .cr { display: block; padding: 14px 0 12px }
+  .cr.ch { display: none } .cr:nth-child(2) { border-top: 0; padding-top: 0 }
+  .cr b { display: block; font-size: 0.9375rem; font-weight: 700; color: var(--ink); margin-bottom: 6px }
+  .cr span { display: grid; grid-template-columns: 104px minmax(0, 1fr); column-gap: 14px; padding: 6px 8px; margin: 0 -8px }
+  .cr span::before { content: attr(data-l); font-size: 0.75rem; line-height: 1.4; font-weight: 700; color: var(--ink); padding-top: 2px }
+  .cr span:last-child { background: var(--hl); margin-top: 2px }
+  .kv { grid-template-columns: 104px minmax(0, 1fr); gap: 7px 12px }
+  .caption, .why { min-height: 0 }
+  .film { gap: 4px } .film button { font-size: 0.6875rem }
+  .chart { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-flow: row }
+  .chart .row.head.second, .chart .fill { display: none }
+  .row { grid-template-columns: 132px minmax(0, 1fr); gap: 10px }
+  .ctitle { margin-top: 36px }
+}
+@media (prefers-reduced-motion: reduce) { .track .bar, .track .end { transition: none } }
+
+/* wide screens: the title and the headings of the figure stay on one line */
+@media (min-width: 861px) {
+  .pg h3 { white-space: nowrap }
+}
+/* phones: the same content in compact form. One shared input above the three procedures, task tabs in one scrolling row,
+   and a player short enough to keep the image, its caption and the terminal on one screen. */
+@media (max-width: 640px) {
+  main { padding-block: 36px 64px }
+  .tabs button { padding: 6px 0 }
+  .pg { padding: 16px 0 14px; justify-items: start }
+  .pg .inp, .pg .inp + .vline { display: none }
+  .pg h3 { margin-bottom: 10px }
+  .proc { align-items: flex-start }
+  .node, .same { text-align: left }
+  .prog { max-width: none }
+  .vline { margin: 8px 0 15px 24px }
+  .pg dl { margin-top: 12px }
+  #g-tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 0; border: 0; margin-right: -16px; padding: 0 16px 6px 0; scrollbar-width: none }
+  #g-tabs::-webkit-scrollbar { display: none }
+  #g-tabs button { flex: none; white-space: nowrap; padding: 9px 12px; border: 1px solid var(--line); border-left-width: 0 }
+  #g-tabs button:first-child { border-left-width: 1px }
+  .p-head { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; padding: 10px 12px }
+  .picker { gap: 5px } .picker button { width: 42px }
+  .why { grid-column: 1 / -1; grid-row: 2; min-height: 5.4em }
+  .p-head { grid-template-columns: minmax(0, 1fr) }
+  .ctl { padding: 10px 12px 0 } .ctl .where { display: none }
+  .term-wrap { height: 10.5rem }
+  .pip { width: 38%; right: 6px; bottom: 6px }
+  .pip .lg { font-size: 0.5625rem; gap: 6px; padding: 4px 5px } .pip .lg i { width: 6px; height: 6px }
+  .caption { min-height: 6.2em; padding: 8px 12px }
+  .film { padding: 10px 12px 0 }
+  .score { padding: 8px 12px 10px }
+  .viz { max-width: 320px }
+  .affil { gap: 2px 14px }
+}
+</style>
+
+<main>
+  <h1><svg class="t-chev" viewBox="0 0 100 150" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><polyline points="14,12 86,75 14,138" fill="none" stroke="#76B900" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/></svg><svg class="t-loop" viewBox="0 0 460 380" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><polygon points="230,106 299,148 299,232 230,274 161,232 161,148" fill="none" stroke="#76B900" stroke-width="7" stroke-linejoin="round"/><line x1="230" y1="190" x2="161" y2="148" stroke="#76B900" stroke-width="7" stroke-linecap="round"/><line x1="230" y1="190" x2="299" y2="148" stroke="#76B900" stroke-width="7" stroke-linecap="round"/><line x1="230" y1="190" x2="230" y2="274" stroke="#76B900" stroke-width="7" stroke-linecap="round"/><circle cx="230" cy="106" r="8" fill="#76B900"><animate attributeName="r" values="8;15;8" dur="2s" begin="0.0s" repeatCount="indefinite" calcMode="spline" keyTimes="0;0.5;1" keySplines="0.4 0 0.2 1; 0.4 0 0.2 1"/></circle><circle cx="299" cy="148" r="8" fill="#76B900"><animate attributeName="r" values="8;15;8" dur="2s" begin="0.3s" repeatCount="indefinite" calcMode="spline" keyTimes="0;0.5;1" keySplines="0.4 0 0.2 1; 0.4 0 0.2 1"/></circle><circle cx="299" cy="232" r="8" fill="#76B900"><animate attributeName="r" values="8;15;8" dur="2s" begin="0.6s" repeatCount="indefinite" calcMode="spline" keyTimes="0;0.5;1" keySplines="0.4 0 0.2 1; 0.4 0 0.2 1"/></circle><circle cx="230" cy="274" r="8" fill="#76B900"><animate attributeName="r" values="8;15;8" dur="2s" begin="0.9s" repeatCount="indefinite" calcMode="spline" keyTimes="0;0.5;1" keySplines="0.4 0 0.2 1; 0.4 0 0.2 1"/></circle><circle cx="161" cy="232" r="8" fill="#76B900"><animate attributeName="r" values="8;15;8" dur="2s" begin="1.2s" repeatCount="indefinite" calcMode="spline" keyTimes="0;0.5;1" keySplines="0.4 0 0.2 1; 0.4 0 0.2 1"/></circle><circle cx="161" cy="148" r="8" fill="#76B900"><animate attributeName="r" values="8;15;8" dur="2s" begin="1.5s" repeatCount="indefinite" calcMode="spline" keyTimes="0;0.5;1" keySplines="0.4 0 0.2 1; 0.4 0 0.2 1"/></circle><g><animateTransform attributeName="transform" type="rotate" from="0 230 190" to="360 230 190" dur="9s" repeatCount="indefinite"/><path d="M 284.7,39.6 A 160 160 0 1 1 127.2,67.4" fill="none" stroke="#76B900" stroke-width="12" stroke-linecap="round"/><path d="M 101.6,71.9 L 127.2,67.4 L 118.3,91.8" fill="none" stroke="#76B900" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/></g></svg>Agentic Geometric Perception<span class="t-cur"></span></h1>
+  <p class="authors"><span><a href="https://seokju-cho.github.io" target="_blank" rel="noopener">Seokju Cho</a><sup>1,4</sup></span>, <span><a href="https://chanh.ee" target="_blank" rel="noopener">Chan Hee Song</a><sup>1</sup></span>, <span><a href="https://research.nvidia.com/person/abhishek-badki" target="_blank" rel="noopener">Abhishek Badki</a><sup>1</sup></span>, <span><a href="https://suhangpro.github.io" target="_blank" rel="noopener">Hang Su</a><sup>1</sup></span>, <span><a href="https://wenbowen123.github.io" target="_blank" rel="noopener">Bowen Wen</a><sup>1</sup></span>, <span><a href="https://ryohachiuma.github.io" target="_blank" rel="noopener">Ryo Hachiuma</a><sup>1</sup></span>, <span><a href="https://byungkwanlee.github.io/ByungKwanLee-CV/" target="_blank" rel="noopener">Byung-Kwan Lee</a><sup>1</sup></span>, <span><a href="https://chicychen.github.io" target="_blank" rel="noopener">Siyi Chen</a><sup>2</sup></span>, <span><a href="https://research.nvidia.com/person/valts-blukis" target="_blank" rel="noopener">Valts Blukis</a><sup>1</sup></span>, <span><a href="https://www.ca-joe-yang.com/" target="_blank" rel="noopener">Chiao-An Yang</a><sup>3</sup></span>, <span><a href="https://sifeiliu.net" target="_blank" rel="noopener">Sifei Liu</a><sup>1</sup></span>, <span><a href="https://sbirchfield.github.io" target="_blank" rel="noopener">Stan Birchfield</a><sup>1</sup></span>, <span><a href="https://jankautz.com" target="_blank" rel="noopener">Jan Kautz</a><sup>1</sup></span>, <span><a href="https://cvlab.kaist.ac.kr" target="_blank" rel="noopener">Seungryong Kim</a><sup>4</sup></span>, <span><a href="https://vllab.ee.ntu.edu.tw/ycwang.html" target="_blank" rel="noopener">Yu-Chiang Frank Wang</a><sup>1</sup></span>, <span><a href="https://minhungchen.netlify.app" target="_blank" rel="noopener">Min-Hung Chen</a><sup>1</sup></span></p>
+  <p class="affil"><span><sup>1</sup>NVIDIA</span><span><sup>2</sup>University of Michigan, Ann Arbor</span><span><sup>3</sup>Purdue University</span><span><sup>4</sup>KAIST</span></p>
+  <p class="plinks"><a class="btn" href="paper.pdf">Paper</a></p>
+  <!-- TODO link to the code, and to arXiv once the paper is public -->
+
+  <p class="lead">Existing geometric perception methods rely on a fixed inference procedure designed in advance, limiting their ability to handle challenging or unexpected inputs. <mark>Instead, we let an agent search over the inference procedure itself.</mark> Given a single input and existing vision models as tools, the agent writes, executes, and refines a tailored program for that input without any task-specific training.</p>
+
+  <h2>Comparison with the strongest existing methods</h2>
+  <div class="chart" id="chart" style="margin-top:14px"></div>
+  <p class="small gray" id="summary" style="margin-top:12px"></p>
+
+  <h2>A formulation that searches over the inference procedure</h2>
+  <p>Feed-forward models and test-time optimization follow an inference procedure that is designed in advance. Agentic geometric perception searches over the procedure itself. <mark>An agent writes and executes a program tailored to each input, with existing methods as tools</mark>, and revises it according to the feedback from its execution.</p>
+  <div class="figwrap">
+  <div class="fig" id="fig">
+    <div class="pg">
+      <h3>Feed-forward</h3>
+      <svg class="nar" viewBox="0 0 140 215" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="The input passes through a model that outputs the estimate"><defs><marker id="ah-a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0.5 L7,4 L0,7.5 Z" fill="#111"/></marker></defs><text x="70" y="16" class="b">Input <tspan class="m">x</tspan></text><line x1="70" y1="26" x2="70" y2="63" class="ar" marker-end="url(#ah-a)"/><rect x="10" y="64" width="120" height="44" class="bx"/><text x="70" y="91">Model <tspan class="m">f</tspan><tspan class="m" dy="3" font-size="9">θ</tspan></text><line x1="70" y1="108" x2="70" y2="185" class="ar" marker-end="url(#ah-a)"/><text x="70" y="203" class="b">Estimate <tspan class="m">y</tspan></text></svg>
+      <dl><dt>Designed in advance</dt><dd>The network and its weights</dd><dt>Determined at inference</dt><dd>Nothing</dd></dl>
+    </div>
+    <div class="pg">
+      <h3>Test-time optimization</h3>
+      <svg viewBox="0 0 200 215" style="max-width:220px" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Variables are fitted to the input by minimizing a predefined objective, and the estimate is read from them"><defs><marker id="ah-b" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0.5 L7,4 L0,7.5 Z" fill="#111"/></marker></defs><text x="70" y="16" class="b">Input <tspan class="m">x</tspan></text><line x1="70" y1="26" x2="70" y2="63" class="ar" marker-end="url(#ah-b)"/><rect x="10" y="64" width="120" height="44" class="bx"/><text x="70" y="91">Variables <tspan class="m">θ</tspan></text><line x1="70" y1="108" x2="70" y2="185" class="ar" marker-end="url(#ah-b)"/><text x="70" y="203" class="b">Estimate <tspan class="m">y</tspan></text><path d="M130,76 H152 V96 H131" class="ar" fill="none" marker-end="url(#ah-b)"/><text x="138" y="124" class="s l">minimize</text><text x="138" y="138" class="s l">predefined</text><text x="138" y="152" class="s l">ℒ(<tspan class="m">θ</tspan>; <tspan class="m">x</tspan>)</text><text x="80" y="150" class="s l m">g</text></svg>
+      <dl><dt>Designed in advance</dt><dd>The variables and the objective</dd><dt>Determined at inference</dt><dd>The values of the variables</dd></dl>
+    </div>
+    <div class="pg ours">
+      <h3><mark>Agentic geometric perception</mark></h3>
+      <svg viewBox="0 0 270 215" style="max-width:297px" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="An agent writes a program for the input with existing methods as tools, and receives feedback from executing it"><defs><marker id="ah-c" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0.5 L7,4 L0,7.5 Z" fill="#111"/></marker></defs><text x="70" y="16" class="b">Input <tspan class="m">x</tspan></text><line x1="70" y1="26" x2="70" y2="63" class="ar" marker-end="url(#ah-c)"/><rect x="10" y="64" width="120" height="44" class="bx" style="stroke:#76b900;stroke-width:2"/><text x="70" y="84">Program <tspan class="m">p</tspan><tspan class="m" dy="3" font-size="9">x</tspan></text><text x="70" y="99" class="s">written for this input</text><line x1="70" y1="108" x2="70" y2="185" class="ar" marker-end="url(#ah-c)"/><text x="70" y="203" class="b">Estimate <tspan class="m">y</tspan></text><rect x="196" y="64" width="66" height="44" class="bx" style="stroke:#76b900;stroke-width:2;fill:rgba(118,185,0,.18)"/><text x="229" y="91">Agent <tspan class="m">π</tspan></text><line x1="196" y1="78" x2="131" y2="78" class="ar" marker-end="url(#ah-c)"/><text x="163" y="72" class="s k">code <tspan class="m">a</tspan><tspan class="m" dy="3" font-size="9">t</tspan></text><line x1="130" y1="94" x2="195" y2="94" class="ar" marker-end="url(#ah-c)"/><text x="163" y="108" class="s k">feedback <tspan class="m">o</tspan><tspan class="m" dy="3" font-size="9">t</tspan></text><rect x="150" y="140" width="112" height="58" class="bx"/><text x="158" y="157" class="s l">Tools <tspan class="m">T</tspan></text><text x="158" y="172" class="s k l">VGGT-Ω, MoGe,</text><text x="158" y="187" class="s k l">CoTracker, …</text><line x1="229" y1="140" x2="229" y2="109" class="ar" marker-end="url(#ah-c)"/></svg>
+      <dl><dt>Designed in advance</dt><dd>The set of tools</dd><dt>Determined at inference</dt><dd class="hl">The program</dd></dl>
+    </div>
+  </div>
+  </div>
+
+  <details class="fold">
+    <summary>Details on fixed and searched inference procedures</summary>
+  <p>Existing methods largely follow two paradigms, feed-forward prediction and test-time optimization, and a growing number of them combine the two by optimizing over feed-forward predictions. <mark>In each case, the inference procedure is designed in advance.</mark> Images and videos captured in the wild are difficult to anticipate when a method is designed or trained, and they may require different sources of evidence and reasoning strategies. This can limit the ability of such a procedure to handle unexpected inputs and to correct errors.</p>
+  <div class="cmp">
+    <div class="cr ch"><span></span><span>Feed-forward</span><span>Test-time optimization</span><span><mark>Agentic geometric perception</mark></span></div>
+    <div class="cr"><b>Inference</b><span data-l="Feed-forward">Predicts geometry in a single pass</span><span data-l="Test-time optimization">Minimizes a predefined objective over geometric variables, a scene representation, or network weights</span><span data-l="Agentic geometric perception">Writes and executes a program for the input, with existing methods as tools</span></div>
+    <div class="cr"><b>Searched for each input</b><span data-l="Feed-forward">Nothing</span><span data-l="Test-time optimization">The values of the predefined variables</span><span data-l="Agentic geometric perception">The program, including which tools to invoke, how to combine and post-process their outputs, and which estimates to discard</span></div>
+    <div class="cr"><b>Criterion for accepting a result</b><span data-l="Feed-forward">No explicit criterion</span><span data-l="Test-time optimization">The predefined objective</span><span data-l="Agentic geometric perception">Signals chosen for the input, such as agreement between independent tools, geometric consistency, or a visual comparison between a rendered hypothesis and the observed image</span></div>
+    <div class="cr"><b>On an unexpected input</b><span data-l="Feed-forward">May not recognize that its prediction is unreliable</span><span data-l="Test-time optimization">Remains confined to its predefined objective and initialization</span><span data-l="Agentic geometric perception">Can pivot to an entirely different source of evidence or geometric cue</span></div>
+  </div>
+  </details>
+
+  <h2>Example sessions</h2>
+  <p><mark>Each example below replays a real agent session from its execution log.</mark> The left panel shows the code and commands the agent runs, while the right panel displays the intermediate visualizations it generates along the way, with the best baseline output pinned in the corner for reference.</p>
+  <p class="gray small">Select a task below to browse examples. The final tab highlights failure cases where the agent degrades the initial output of its provided tool.</p>
+  <div class="tabs seg" id="g-tabs" aria-label="Task"></div>
+  <div class="player" id="g-work">
+    <div class="p-head">
+      <div class="picker" id="g-picker"></div>
+      <p class="why" id="g-why"></p>
+    </div>
+    <div class="work">
+      <div class="term-wrap">
+        <div style="position:relative;flex:1;min-height:0"><div class="lines"><div class="term" id="g-term" aria-label="Recorded session of the agent"></div></div></div>
+        <div class="term-foot"><div class="bar"><i id="g-bar"></i></div><span id="g-status"></span></div>
+      </div>
+      <div class="view">
+        <div class="stage-box"><div class="stage" id="g-stage"></div><div class="tag" id="g-tag"></div><div class="pip" id="g-pip"></div></div>
+        <p class="caption" id="g-caption"></p>
+      </div>
+    </div>
+    <div class="ctl"><button type="button" id="g-prev" aria-label="Previous example" title="Previous example"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3h2v10H3zM13 3v10L6 8z"/></svg></button><button type="button" id="g-play" aria-label="Pause" title="Pause"><svg viewBox="0 0 16 16" aria-hidden="true"><path id="g-play-i" d="M4 3h3v10H4zM9 3h3v10H9z"/></svg></button><button type="button" id="g-next" aria-label="Next example" title="Next example"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11 3h2v10h-2zM3 3v10l7-5z"/></svg></button><span class="where" id="g-where"></span></div>
+    <div class="film" id="g-film"></div>
+    <div class="score" id="g-score"></div>
+  </div>
+
+  <h2>Implementation</h2>
+  <details class="fold" style="margin-top:0">
+    <summary>Details on the environment, the tools, the task description, and the budget</summary>
+  <p>Our setup is intentionally minimal and shared across all tasks so that gains stem from the formulation rather than task-specific engineering. We run unmodified, off-the-shelf coding agents (such as Codex and Claude Code) inside isolated containers. <mark>Each task prompt specifies only the input/output format, metric, available tools, and rules, with no task-specific hints or prescribed strategies.</mark></p>
+  <div class="specs">
+    <div class="spec"><h3>Execution environment</h3><dl class="kv"><dt>Container</dt><dd>Fresh and isolated for each sample</dd><dt>Hardware</dt><dd>One H100 GPU</dd><dt>Inputs</dt><dd>Mounted read-only</dd><dt>Internet</dt><dd>No access</dd><dt>The agent can</dt><dd>Execute arbitrary shell commands and Python code, inspect any image it reads or generates, and call the perception tools</dd></dl></div>
+    <div class="spec"><h3>Perception tools</h3><div><ul class="tl"><li>VGGT-&Omega;<span>Multi-view reconstruction</span></li><li>MoGe-3<span>Monocular geometry</span></li><li>GeoCalib<span>Camera calibration</span></li><li>DPV-SLAM<span>Visual SLAM</span></li><li>CoTracker3<span>Point tracking</span></li><li>AllTracker<span>Point tracking</span></li><li>FoundationStereo<span>Stereo matching</span></li><li>SEA-RAFT<span>Optical flow</span></li><li>LightGlue<span>Feature matching</span></li><li>SAM 3<span>Segmentation</span></li><li>SAM 3D Body<span>Human body mesh</span></li><li>MediaPipe<span>Hand landmarks</span></li></ul><p class="small gray">The same models are provided for every task with their official code and pretrained weights, except SEA-RAFT, which is provided for optical flow only. The container also provides a headless renderer, COLMAP, and standard scientific Python libraries.</p></div></div>
+    <div class="spec"><h3>Task description</h3><dl class="kv"><dt>Given</dt><dd>The task, the input and output formats, the coordinate conventions, the evaluation metric, the available tools, and a validator that checks the output format</dd><dt>Withheld</dt><dd>Few-shot examples, task-specific strategies, and ground truth, which is absent from both the container and the validator</dd></dl></div>
+    <div class="spec"><h3>Budget</h3><dl class="kv"><dt>Image and image-pair tasks</dt><dd>60 minutes</dd><dt>Video tasks</dt><dd>90 minutes</dd><dt>Human motion and view synthesis</dt><dd>3 hours</dd><dt>At the limit</dt><dd>The session is stopped, and the output it has written by then is scored</dd></dl></div>
+  </div>
+  </details>
+
+  <h2 id="results">Results with four language models</h2>
+  <p>We evaluate four coding agents, each backed by a different language model, across all 18 benchmark settings under the same container environment and perception tool set.</p>
+  <p class="ctitle" style="margin-top:24px">Benchmarks on which the agent is more accurate than the strongest existing method</p>
+  <div class="sum" id="models-sum"></div>
+  <p style="margin-top:18px">With GPT-6 Astra, Claude Opus 5.5, or Gemini 4 Argon, our agent outperforms the strongest baseline on nearly every benchmark. In contrast, the open-weight Kimi K3.1 Pro surpasses the strongest baseline in only 6 of 18 settings, indicating that <mark>effective program search depends strongly on the reasoning capability of the underlying language model</mark>. Gains are smallest on single-view metric depth, where a single uncalibrated image offers few independent geometric cues for verifying scale hypotheses.</p>
+  <p class="ctitle">Accuracy on each benchmark, relative to the strongest existing method</p>
+  <div class="tabs seg" id="model-tabs" aria-label="Language model"></div>
+  <div class="chart" id="models"></div>
+
+  <h2>What explains the improvement</h2>
+  <div class="findings">
+    <div class="finding"><h3>Selecting among existing methods is not enough</h3><div><div class="viz"><div class="trk" title="Stereo matching, end-point error. Strongest existing method 4.29, oracle 3.4, agent 0.87"><span class="tl">Stereo matching</span><span class="rail"><i class="d ex" style="left:0"></i><i class="d or" style="left:26%"></i><i class="d ag" style="left:100%"></i></span></div><div class="trk" title="Optical flow, end-point error. Strongest existing method 12.77, oracle 10.5, agent 2.21"><span class="tl">Optical flow</span><span class="rail"><i class="d ex" style="left:0"></i><i class="d or" style="left:21%"></i><i class="d ag" style="left:100%"></i></span></div><div class="trk" title="6D object detection, AP. Strongest existing method 39.6, oracle 42.5, agent 80.4"><span class="tl">6D object detection</span><span class="rail"><i class="d ex" style="left:0"></i><i class="d or" style="left:7%"></i><i class="d ag" style="left:100%"></i></span></div><div class="vcap"><span class="lg"><i class="d ex"></i>strongest existing</span><span class="lg"><i class="d or"></i>per-sample oracle</span><span class="lg"><i class="d ag"></i>agent</span></div></div></div><p>Even if a system had access to the three strongest existing methods and could pick the best one for every input using ground truth, it would still trail our agent in 13 of 16 settings. On stereo matching, optical flow, and 6D object detection, this per-sample oracle gains little over the strongest single model. <mark>Specialized methods tend to fail on the same hard inputs, whereas agentic inference reaches solutions that none of them can produce.</mark></p></div>
+    <div class="finding"><h3>A single program per task is not enough</h3><div><div class="viz"><div class="pp"><span class="tl">Fixed program, one for all inputs</span><div class="pr same"><b>P</b><b>P</b><b>P</b><b>P</b></div><div class="pr"><span class="th"><img src="assets/a1.jpg" alt=""></span><span class="th"><img src="assets/b1.jpg" alt=""></span><span class="th"><img src="assets/c1.jpg" alt=""></span><span class="th"><img src="assets/e1.jpg" alt=""></span></div></div><div class="pp"><span class="tl">Agent, one program for each input</span><div class="pr own"><b>P<sub>1</sub></b><b>P<sub>2</sub></b><b>P<sub>3</sub></b><b>P<sub>4</sub></b></div><div class="pr"><span class="th"><img src="assets/a1.jpg" alt=""></span><span class="th"><img src="assets/b1.jpg" alt=""></span><span class="th"><img src="assets/c1.jpg" alt=""></span><span class="th"><img src="assets/e1.jpg" alt=""></span></div></div></div></div><p>Could the agent simply be discovering a better task-level pipeline without adapting per input? To test this, we let the agent write a single fixed program per task using up to ten labeled examples, then apply that frozen program to all test inputs. Per-sample agentic inference outperforms this fixed program in 14 of 16 settings, with the largest margins on tasks whose failure modes vary widely across inputs (optical flow, stereo matching, camera intrinsics, and 6D object pose). While a fixed tool combination captures part of the gain, <mark>the full improvement requires adapting the inference procedure to each input</mark>.</p></div>
+    <div class="finding"><h3>The language model alone is not enough</h3><div><div class="viz"><div class="hb"><span class="tl">Language model alone</span><span class="rail"><i class="g0" style="width:33.1%"></i></span><span class="val">11.9</span></div><div class="hb"><span class="tl">Strongest existing method</span><span class="rail"><i class="g1" style="width:53.3%"></i></span><span class="val">19.2</span></div><div class="hb"><span class="tl">Agent without learned models</span><span class="rail"><i class="g2" style="width:82.8%"></i></span><span class="val">29.8</span></div><div class="hb"><span class="tl">Agent</span><span class="rail"><i class="g3" style="width:100.0%"></i></span><span class="val">36.0</span></div><div class="vcap">3D point tracking, 3D-AJ, higher is better</div></div></div><p>Could the gain come from the language model's own visual knowledge alone? When GPT-6 Astra predicts outputs directly without code execution or tools, it trails the strongest baseline on 6 of 7 benchmarks and falls behind our agent on all of them. Conversely, running the agent with code execution alone (without any learned perception models) already surpasses the strongest baseline on nearly every benchmark, and adding vision tools pushes accuracy even higher. <mark>The improvement therefore comes from actively constructing and executing inference programs</mark>, rather than from the language model or vision tools in isolation.</p></div>
+    <div class="finding"><h3>The agent needs evidence that can identify errors</h3><div><div class="viz"><div class="dv" title="Optical flow. The agent removes 92% and adds 0.1% of the error of the provided tool"><span class="tl">Optical flow</span><span class="rail"><i class="add" style="width:0.1%"></i><i class="rem" style="width:64.4%"></i></span></div><div class="dv" title="Relative rotation. The agent removes 28% and adds 13% of the error of the provided tool"><span class="tl">Relative rotation</span><span class="rail"><i class="add" style="width:8.8%"></i><i class="rem" style="width:19.6%"></i></span></div><div class="dv" title="Visual odometry. The agent removes 19% and adds 4% of the error of the provided tool"><span class="tl">Visual odometry</span><span class="rail"><i class="add" style="width:2.7%"></i><i class="rem" style="width:13.3%"></i></span></div><div class="dv" title="Metric depth (HAMMER). The agent removes 16% and adds 38% of the error of the provided tool"><span class="tl">Metric depth (HAMMER)</span><span class="rail"><i class="add" style="width:26.6%"></i><i class="rem" style="width:11.2%"></i></span></div><div class="vcap"><span class="lg"><i class="sq add"></i>error added</span><span class="lg"><i class="sq rem"></i>error removed</span>, as a share of the error of the provided tool</div></div></div><p>Agentic geometric perception is less effective when the input offers few reliable signals for verifying whether a prediction is correct. Comparing final submissions against the provided tool outputs, we measure how much error the agent removes versus introduces. On 6 of 10 benchmarks, the agent refines nearly every sample while adding almost no error. On relative rotation, visual odometry, and metric depth, however, it also degrades some accurate tool predictions. In single-view metric depth, <mark>a single image provides little evidence of absolute scale, causing the agent to rescale predictions that were already accurate</mark>.</p></div>
+    <div class="finding"><h3>The programs connect tasks through geometry</h3><div><div class="viz"><span class="tl">Share of sessions that call a model built for another task</span><div class="xu"><span class="xm"><b>GeoCalib</b>, built for camera calibration</span><div class="xr"><span>Relative rotation</span><span class="rail"><i style="width:99%"></i></span><span class="val">99%</span></div><div class="xr"><span>Metric depth, HAMMER</span><span class="rail"><i style="width:97%"></i></span><span class="val">97%</span></div><div class="xr"><span>Metric depth, DIODE</span><span class="rail"><i style="width:99%"></i></span><span class="val">99%</span></div></div><div class="xu"><span class="xm"><b>FoundationStereo</b>, built for stereo matching</span><div class="xr"><span>Static view synthesis</span><span class="rail"><i style="width:100%"></i></span><span class="val">100%</span></div></div><div class="xu"><span class="xm"><b>AllTracker</b>, built for point tracking</span><div class="xr"><span>Optical flow</span><span class="rail"><i style="width:57%"></i></span><span class="val">57%</span></div></div><div class="xu"><span class="xm"><b>MediaPipe</b>, built for hand landmarks</span><div class="xr"><span>2D tracking, EgoPoints</span><span class="rail"><i style="width:84%"></i></span><span class="val">84%</span></div></div></div></div><p>Analyzing the code executed across all sessions reveals that the agent routinely goes beyond the task-specific baseline, calling models built for other tasks and linking their outputs through classical geometry such as bundle adjustment, robust estimation, PnP, and render-and-compare verification. <mark>These cross-task compositions suggest that traditional boundaries between geometric perception tasks are more artificial at inference time than their separate formulations imply</mark>, pointing toward concrete design patterns for future vision models.</p></div>
+  </div>
+
+  <h2>Implications and future work</h2>
+  <div class="folds">
+    <details class="fold"><summary>Offline pseudo-labeling and distillation</summary><p>Because agentic inference recovers accurate geometry on hard, in-the-wild inputs where fixed pipelines fail, such as transparent surfaces, severe occlusions, extreme viewpoint changes, and dynamic scenes, <mark>it is well suited to generating high-accuracy pseudo-labels offline</mark>. Training or fine-tuning feed-forward vision models on these pseudo-labels, or distilling recurring inference recipes discovered by the agent into reusable pipelines, offers a direct way to transfer the accuracy gains of test-time program search into low-latency models.</p></details>
+    <details class="fold"><summary>Improving perception agents via reinforcement learning</summary><p>Our current instantiation uses off-the-shelf coding agents without task-specific training, and its accuracy varies markedly across base language models. <mark>Training open-weight agents with reinforcement learning over geometric perception tasks and execution feedback could both narrow the gap to proprietary models and reduce the number of search iterations needed per sample</mark>, lowering test-time latency and token cost.</p></details>
+    <details class="fold"><summary>Adaptive compute and stronger verification</summary><p>Our analysis highlights two key bottlenecks. First, allocating a full search budget to every input is unnecessary when fast feed-forward baselines already suffice on routine samples. <mark>Hybrid systems that route easy inputs to feed-forward models and invoke agentic search only when uncertainty or consistency checks flag a likely failure</mark> would substantially reduce average cost. Second, as illustrated by our failure cases and single-view metric depth results, program search is less effective when the agent cannot obtain evidence that reliably distinguishes accurate hypotheses from erroneous ones. <mark>Developing calibrated verification signals, uncertainty estimators, and richer diagnostic tools</mark> is therefore an important direction for future work.</p></details>
+    <details class="fold"><summary>Task-specific agentic perception</summary><p>In this work, we intentionally keep the harness minimal and shared across all tasks, without task-specific prompt tuning, specialized toolboxes, or custom workflows, so that the results reflect the generality of the formulation. Within each individual domain, however, <mark>there is substantial room to develop task-specific agentic systems equipped with domain-tailored tools, structured search spaces, and dedicated verifiers</mark>. Such specialization could substantially improve both accuracy and runtime efficiency in target areas such as visual SLAM, 6D object pose estimation, point tracking, and view synthesis.</p></details>
+    <details class="fold"><summary>Rethinking task boundaries in geometric perception</summary><p>Across benchmarks, the agent routinely combines models built for different tasks through classical geometry, suggesting that <mark>isolated task-specific architectures underutilize complementary geometric cues</mark>. Studying these discovered cross-task compositions may inform the design of more unified, modular perception systems that natively integrate multi-cue reasoning and geometric verification.</p></details>
+  </div>
+
+  <h2>References</h2>
+  <!-- refs:start -->
+  <ol class="refs short" id="refs">
+    <li id="ref-1">Jonathan T Barron, Ben Mildenhall, Dor Verbin, et al. <span>Mip-NeRF 360: Unbounded anti-aliased neural radiance fields.</span> CVPR, 2022.</li>
+    <li id="ref-2">Alexey Bochkovskiy, Amael Delaunoy, Hugo Germain, et al. <span>Depth Pro: Sharp monocular metric depth in less than a second.</span> ICLR, 2025.</li>
+    <li id="ref-3">Nicolas Carion, Laura Gustafson, Yuan-Ting Hu, et al. <span>SAM 3: Segment anything with concepts.</span> ICLR, 2026.</li>
+    <li id="ref-4">Jiahuan Cheng, Zhiyi Li, Tian Xia, et al. <span>MoSE3: Learning World-Space SE (3) at Every Pixel.</span> arXiv, 2026.</li>
+    <li id="ref-5">Seokju Cho, Jiahui Huang, Jisu Nam, et al. <span>Local all-pair correspondence for point tracking.</span> ECCV, 2024.</li>
+    <li id="ref-6">Ahmad Darkhalil, Rhodri Guerrier, Adam W Harley, et al. <span>EgoPoints: Advancing point tracking for egocentric videos.</span> WACV, 2025.</li>
+    <li id="ref-7">Ilona Demler, Saumya Chauhan, Georgia Gkioxari. <span>Is this tracker on? A benchmark protocol for dynamic tracking.</span> NeurIPS, 2025.</li>
+    <li id="ref-8">Adam W Harley, Yang You, Xinglong Sun, et al. <span>AllTracker: Efficient dense point tracking at high resolution.</span> ICCV, 2025.</li>
+    <li id="ref-9">HyunJun Jung, Patrick Ruhkamp, Guangyao Zhai, et al. <span>On the importance of accurate geometry data for dense 3D vision tasks.</span> CVPR, 2023.</li>
+    <li id="ref-10">Nikita Karaev, Yuri Makarov, Jianyuan Wang, et al. <span>CoTracker3: Simpler and Better Point Tracking by Pseudo-Labeling Real Videos.</span> ICCV, 2025.</li>
+    <li id="ref-11">Jay Karhade, Nikhil Keetha, Yuchen Zhang, et al. <span>Any4D: Unified feed-forward metric 4D reconstruction.</span> arXiv, 2025.</li>
+    <li id="ref-12">Manuel Kaufmann, Jie Song, Chen Guo, et al. <span>EMDB: The electromagnetic database of global 3D human pose and shape in the wild.</span> ICCV, 2023.</li>
+    <li id="ref-13">Karhan Kayan, Stamatis Alexandropoulos, Rishabh Jain, et al. <span>Princeton365: A diverse dataset with accurate camera pose.</span> ICCV, 2025.</li>
+    <li id="ref-14">Lingyu Kong, Ruicheng Li, Ruicheng Wang, et al. <span>Fine-Detail Monocular Geometry Estimation with Self-Guided Sparse Volumetric Refinement.</span> NeurIPS, 2026.</li>
+    <li id="ref-15">Skanda Koppula, Ignacio Rocco, Yi Yang, et al. <span>TAPVid-3D: A benchmark for tracking any point in 3D.</span> NeurIPS, 2024.</li>
+    <li id="ref-16">Yann Labbe, Lucas Manuelli, Arsalan Mousavian, et al. <span>MegaPose: 6D pose estimation of novel objects via render & compare.</span> arXiv, 2022.</li>
+    <li id="ref-17">Erich Liang, Roma Bhattacharjee, Sreemanti Dey, et al. <span>InFlux: A Benchmark for Self-Calibration of Dynamic Intrinsics of Video Cameras.</span> NeurIPS, 2025.</li>
+    <li id="ref-18">Haotong Lin, Sili Chen, Junhao Liew, et al. <span>Depth Anything 3: Recovering the visual space from any views.</span> arXiv, 2025.</li>
+    <li id="ref-19">Philipp Lindenberger, Paul-Edouard Sarlin, Marc Pollefeys. <span>LightGlue: Local feature matching at light speed.</span> ICCV, 2023.</li>
+    <li id="ref-20">Lahav Lipson, Zachary Teed, Jia Deng. <span>Deep patch visual SLAM.</span> ECCV, 2024.</li>
+    <li id="ref-21">Lihua Liu, Jiehong Lin, Zhenxin Liu, et al. <span>PicoPose: Progressive pixel-to-pixel correspondence learning for novel object pose estimation.</span> arXiv, 2025.</li>
+    <li id="ref-22">Camillo Lugaresi, Jiuqiang Tang, Hadon Nash, et al. <span>MediaPipe: A framework for building perception pipelines.</span> arXiv, 2019.</li>
+    <li id="ref-23">Yihang Luo, Shangchen Zhou, Yushi Lan, et al. <span>4RC: 4D reconstruction via conditional querying anytime and anywhere.</span> arXiv, 2026.</li>
+    <li id="ref-24">Dominic Maggio, Luca Carlone. <span>VGGT-SLAM 2.0: Real-time dense feed-forward scene reconstruction.</span> arXiv, 2026.</li>
+    <li id="ref-25">Junhong Min, Youngpil Jeon, Jimin Kim, et al. <span>S²M²: Scalable Stereo Matching Model for Reliable Depth Estimation.</span> arXiv, 2025.</li>
+    <li id="ref-26">Tuan Duc Ngo, Ashkan Mirzaei, Guocheng Qian, et al. <span>DELTAv2: Accelerating dense 3D tracking.</span> arXiv, 2025.</li>
+    <li id="ref-27">Van Nguyen Nguyen, Thibault Groueix, Mathieu Salzmann, et al. <span>GigaPose: Fast and robust novel object pose estimation via one correspondence.</span> CVPR, 2024.</li>
+    <li id="ref-28">Van Nguyen Nguyen, Stephen Tyree, Andrew Guo, et al. <span>BOP challenge 2024 on model-based and model-free 6D object pose estimation.</span> arXiv, 2025.</li>
+    <li id="ref-29">Jongmin Park, Minh-Quan Viet Bui, Juan Luis Gonzalez Bello, et al. <span>SplineGS: Robust motion-adaptive spline for real-time dynamic 3D Gaussians from monocular video.</span> CVPR, 2025.</li>
+    <li id="ref-30">Zachary Teed, Jia Deng. <span>DROID-SLAM: Deep visual SLAM for monocular, stereo, and RGB-D cameras.</span> NeurIPS, 2021.</li>
+    <li id="ref-31">Zachary Teed, Lahav Lipson, Jia Deng. <span>Deep patch visual odometry.</span> NeurIPS, 2023.</li>
+    <li id="ref-32">Javier Tirado-Garín, Javier Civera. <span>AnyCalib: On-manifold learning for model-agnostic single-view camera calibration.</span> ICCV, 2025.</li>
+    <li id="ref-33">Igor Vasiljevic, Nick Kolkin, Shanyi Zhang, et al. <span>DIODE: A dense indoor and outdoor depth dataset.</span> arXiv, 2019.</li>
+    <li id="ref-34">Alexander Veicht, Paul-Edouard Sarlin, Philipp Lindenberger, et al. <span>GeoCalib: Learning single-image calibration with geometric optimization.</span> ECCV, 2024.</li>
+    <li id="ref-35">Yihan Wang, Lahav Lipson, Jia Deng. <span>SEA-RAFT: Simple, efficient, accurate RAFT for optical flow.</span> ECCV, 2024.</li>
+    <li id="ref-36">Ruicheng Wang, Sicheng Xu, Yue Dong, et al. <span>MoGe-2: Accurate monocular geometry with metric scale and sharp details.</span> NeurIPS, 2025.</li>
+    <li id="ref-37">Jianyuan Wang, Minghao Chen, Shangzhan Zhang, et al. <span>VGGT-Ω.</span> CVPR, 2026.</li>
+    <li id="ref-38">Yufu Wang, Evonne Ng, Soyong Shin, et al. <span>DuoMo: Dual Motion Diffusion for World-Space Human Reconstruction.</span> CVPR, 2026.</li>
+    <li id="ref-39">Yihan Wang, Jia Deng. <span>WAFT: Warping-alone field transforms for optical flow.</span> ICLR, 2026.</li>
+    <li id="ref-40">Hongyu Wen, Erich Liang, Jia Deng. <span>LayeredFlow: A real-world benchmark for non-lambertian multi-layer optical flow.</span> ECCV, 2024.</li>
+    <li id="ref-41">Bowen Wen, Wei Yang, Jan Kautz, et al. <span>FoundationPose: Unified 6D pose estimation and tracking of novel objects.</span> CVPR, 2024.</li>
+    <li id="ref-42">Bowen Wen, Matthew Trepte, Joseph Aribido, et al. <span>FoundationStereo: Zero-shot stereo matching.</span> CVPR, 2025.</li>
+    <li id="ref-43">Bowen Wen, Shaurya Dewan, Stan Birchfield. <span>Fast-FoundationStereo: Real-Time Zero-Shot Stereo Matching.</span> CVPR, 2026.</li>
+    <li id="ref-44">Xitong Yang, Devansh Kukreja, Don Pinkus, et al. <span>SAM 3D Body: Robust full-body human mesh recovery.</span> CVPR, 2026.</li>
+    <li id="ref-45">Jae Shin Yoon, Kihwan Kim, Orazio Gallo, et al. <span>Novel view synthesis of dynamic scenes with globally coherent depths from a monocular camera.</span> CVPR, 2020.</li>
+    <li id="ref-46">Taegyoon Yoon, Yegyu Han, Seojin Ji, et al. <span>EgoXtreme: a dataset for robust object pose estimation in egocentric views under extreme conditions.</span> CVPR, 2026.</li>
+    <li id="ref-47">Wenhao Yuan, Yiyuan Ge, Deli Cai. <span>StereoGS: Sparse-view 3D Gaussian splatting via stereo priors.</span> arXiv, 2026.</li>
+    <li id="ref-48">Yiwen Zhang, Joseph Tung, Ruojin Cai, et al. <span>Emergent extreme-view geometry in 3D foundation models.</span> CVPR, 2026.</li>
+    <li id="ref-49">Dingxi Zhang, Fangjinhua Wang, Marc Pollefeys, et al. <span>MegaFlow: Zero-shot large displacement optical flow.</span> ECCV, 2026.</li>
+  </ol>
+  <!-- refs:end -->
+  <button type="button" class="more" id="refs-more"></button>
+
+  <h2>BibTeX</h2>
+  <!-- TODO add the venue -->
+  <pre>@article{cho2026agentic,
+  title  = {Agentic Geometric Perception},
+  author = {Cho, Seokju and Song, Chan Hee and Badki, Abhishek and Su, Hang and Wen, Bowen and Hachiuma, Ryo and Lee, Byung-Kwan and Chen, Siyi and Blukis, Valts and Yang, Chiao-An and Liu, Sifei and Birchfield, Stan and Kautz, Jan and Kim, Seungryong and Wang, Yu-Chiang Frank and Chen, Min-Hung},
+  year   = {2026}
+}</pre>
+</main>
+
+<script src="cases.js"></script>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id) };
+  var el = function (tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e };
+  // names of tools, benchmarks and existing methods are followed by the number of their reference (written by build_refs.py)
+  /* cite:start */ var CITE = {"Mip-NeRF 360": 1, "Depth Pro": 2, "SAM 3": 3, "MoSE3": 4, "LocoTrack": 5, "EgoPoints": 6, "ITTO-MOSE": 7, "AllTracker": 8, "HAMMER": 9, "CoTracker3": 10, "Any4D": 11, "EMDB-2": 12, "Princeton365": 13, "MoGe-3": 14, "TAPVid-3D": 15, "MegaPose": 16, "InFlux": 17, "Depth Anything 3": 18, "LightGlue": 19, "DPV-SLAM": 20, "PicoPose": 21, "MediaPipe": 22, "4RC": 23, "VGGT-SLAM 2.0": 24, "S²M²": 25, "DELTAv2": 26, "GigaPose": 27, "BOP-H3": 28, "SplineGS": 29, "DROID-SLAM": 30, "DPVO": 31, "AnyCalib": 32, "DIODE": 33, "GeoCalib": 34, "SEA-RAFT": 35, "MoGe-2": 36, "VGGT-Ω": 37, "DuoMo": 38, "WAFT": 39, "LayeredFlow": 40, "FoundationPose": 41, "FoundationStereo": 42, "Fast-FoundationStereo": 43, "SAM 3D Body": 44, "NVIDIA Dynamic Scenes": 45, "EgoXtreme": 46, "StereoGS": 47, "MegaUnScene": 48, "MegaFlow": 49}; /* cite:end */
+  var CITE_RE = new RegExp('(^|[^A-Za-z0-9-])(' + Object.keys(CITE).sort(function (a, b) { return b.length - a.length })
+    .map(function (n) { return n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') }).join('|') + ')(?![A-Za-z0-9])', 'g');
+  function cite(s) {
+    var seen = {};
+    return s.replace(CITE_RE, function (m, a, n) {
+      if (seen[n]) return m;
+      seen[n] = 1;
+      return a + n + '<a class="c" href="#ref-' + CITE[n] + '">[' + CITE[n] + ']</a>';
+    });
+  }
+  // the list of references shows its first entries, and opens when a citation is followed
+  (function () {
+    var list = $('refs'), btn = $('refs-more'), n = list.children.length;
+    function set(short) { list.classList.toggle('short', short); btn.textContent = short ? 'Show all ' + n + ' references' : 'Show fewer references' }
+    btn.addEventListener('click', function () { set(!list.classList.contains('short')) });
+    document.addEventListener('click', function (e) {
+      var a = e.target.closest && e.target.closest('a.c');
+      if (a) set(false);
+    });
+    set(!/^#ref-/.test(location.hash));
+  })();
+  // labels of the small figures and the note under the list of tools
+  Array.prototype.forEach.call(document.querySelectorAll('.xm b, .xr > span:first-child, .viz .tl, .spec p'), function (e) { e.innerHTML = cite(e.innerHTML) });
+  Array.prototype.forEach.call(document.querySelectorAll('ul.tl li'), function (li) {
+    var n = li.firstChild, k = CITE[n.nodeValue.trim()];
+    if (k) li.insertBefore(el('a', 'c', '[' + k + ']'), n.nextSibling).href = '#ref-' + k;
+  });
+  function tabs(root, names, onPick, start) {
+    var btns = names.map(function (n, i) {
+      var b = el('button', null, n); b.type = 'button'; b.id = root.id + '-' + i;
+      b.setAttribute('aria-pressed', i === start ? 'true' : 'false');
+      b.addEventListener('click', function () {
+        btns.forEach(function (c, k) { c.setAttribute('aria-pressed', k === i ? 'true' : 'false') });
+        onPick(i);
+      });
+      root.appendChild(b); return b;
+    });
+  }
+
+  /* ---------- replay of recorded sessions (cases.js and sessions/<id>.js, written by build_cases.py) ---------- */
+  (function () {
+    var ALL = window.CASES || [], groups = [], SES = window.SESSIONS = window.SESSIONS || {};
+    ALL.forEach(function (c) { if (groups.indexOf(c.group) < 0) groups.push(c.group) });
+    var inGroup = function (g) { return ALL.filter(function (c) { return c.group === groups[g] }) };
+    // pos: -2 input, -1 output of the existing method, 0..N-1 events of the session, N output of the agent
+    var st = { g: 0, c: 0, pos: -2, playing: !window.matchMedia('(prefers-reduced-motion: reduce)').matches, vis: true };
+    var film = $('g-film'), stage = $('g-stage'), term = $('g-term'), cur = null, timer = null, typer = null, shown = -1;
+
+    function dial(deg, good) {
+      var col = good ? 'var(--green)' : 'var(--fail)', a = Math.min(deg, 180) * Math.PI / 180, x0 = 130, y0 = 128, r = 92, ra = 58;
+      var x1 = x0 + r * Math.sin(a), y1 = y0 - r * Math.cos(a), ax = x0 + ra * Math.sin(a), ay = y0 - ra * Math.cos(a);
+      var hx = x0 + (r + 12) * Math.sin(a), hy = y0 - (r + 12) * Math.cos(a), px = Math.cos(a) * 7, py = Math.sin(a) * 7;
+      var m = a / 2, lx = a < 0.5 ? x0 + (ra + 20) * Math.sin(a) + 22 : x0 + (ra + 20) * Math.sin(m), ly = y0 - (ra + 20) * Math.cos(m) + 5, f = ' font-family="Helvetica, Arial, sans-serif"';
+      return '<svg viewBox="0 0 320 180" role="img" aria-label="The estimated rotation is ' + Math.round(deg) + ' degrees away from the true rotation">' +
+        '<rect width="320" height="180" fill="var(--faint)"/>' +
+        '<path d="M' + x0 + ' ' + (y0 - ra) + ' A' + ra + ' ' + ra + ' 0 0 1 ' + ax.toFixed(1) + ' ' + ay.toFixed(1) + '" fill="none" stroke="var(--gray)" stroke-width="1" stroke-dasharray="4 4"/>' +
+        '<line x1="' + x0 + '" y1="' + y0 + '" x2="' + x0 + '" y2="' + (y0 - r) + '" stroke="var(--ink)" stroke-width="3"/>' +
+        '<path d="M' + x0 + ' ' + (y0 - r - 12) + ' l-7 13 h14 z" fill="var(--ink)"/>' +
+        '<line x1="' + x0 + '" y1="' + y0 + '" x2="' + x1.toFixed(1) + '" y2="' + y1.toFixed(1) + '" stroke="' + col + '" stroke-width="3"/>' +
+        '<path d="M' + hx.toFixed(1) + ' ' + hy.toFixed(1) + ' L' + (x1 + px).toFixed(1) + ' ' + (y1 + py).toFixed(1) + ' L' + (x1 - px).toFixed(1) + ' ' + (y1 - py).toFixed(1) + ' z" fill="' + col + '"/>' +
+        '<text x="' + (x0 - 12) + '" y="' + (y0 - r + 4) + '" text-anchor="end" font-size="13" fill="var(--ink)"' + f + '>true</text>' +
+        '<text x="' + (x0 + 14) + '" y="' + (y0 + 26) + '" font-size="13" fill="' + (good ? 'var(--ink)' : col) + '"' + f + '>estimated</text>' +
+        '<text x="' + lx.toFixed(1) + '" y="' + ly.toFixed(1) + '" text-anchor="middle" font-size="14" fill="var(--ink)"' + f + '>' + Math.round(deg) + '°</text></svg>';
+    }
+    function media(s) { return s.dial != null ? dial(s.dial, s.good) : '<img src="assets/' + s.img + '.jpg" alt="' + s.text.replace(/"/g, '&quot;') + '">' }
+    function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;') }
+    function fmt(v, m) { return v.toFixed(m.dec) + m.unit }
+    function dur(s) { return s >= 3600 ? Math.floor(s / 3600) + ' h ' + Math.round(s % 3600 / 60) + ' min' : Math.floor(s / 60) + ' min ' + Math.round(s % 60) + ' s' }
+
+    // the five images of a case: input, output of the existing method (or of the provided tool), three steps of the agent
+    function stops(c) {
+      var lead = { label: c.fail ? 'Provided tool' : 'Best existing method', text: c.lead.text, img: c.lead.img, dial: c.lead.dial, good: !!c.fail, ov: [], bad: !c.fail, cls: c.fail ? '' : 'bad' };
+      var p = c.panels.map(function (x, i) {
+        return { label: i === 0 ? 'Input' : i === 3 ? 'Agent, output' : 'Agent, step ' + i, text: x.text, img: x.img, img2: x.img2, text2: x.text2, ov: x.ov,
+          dial: i === 3 && c.lead.dial != null ? c.agent : null, good: !c.fail, bad: !!c.fail && i === 3, cls: i === 0 ? '' : (c.fail && i === 3) ? 'bad' : 'agent' };
+      });
+      c.leadStop = lead;
+      return p;
+    }
+    function session(c) {
+      var s = SES[c.id];
+      if (s) return s;
+      if (c.failed) return { n: 3, s: null, at: [0, 1], ev: c.panels.slice(1).map(function (p) { return ['m', p.text] }) };
+      return null;
+    }
+    // event at which the second image of step 2 replaces the first: the first message of the agent after the step begins
+    function subAt(s) {
+      var N = s.ev.length, end = N && s.ev[N - 1][0] === 'm' ? N - 1 : N;
+      for (var i = s.at[1] + 1; i < end; i++) if (s.ev[i][0] === 'm') return i;
+      return Math.round((s.at[1] + end) / 2);
+    }
+    function stopOf(c, pos) {
+      var s = session(c);
+      if (pos < 0 || !s || pos < s.at[0]) return 0;
+      if (pos < s.at[1]) return 1;
+      var N = s.ev.length, end = N && s.ev[N - 1][0] === 'm' ? N - 1 : N;   // the output appears with the closing message of the agent
+      return pos < end ? 2 : 3;
+    }
+
+    function build(c) {
+      var ss = stops(c);
+      stage.innerHTML = ''; film.innerHTML = '';
+      ss.forEach(function (s, i) {
+        var layer = el('div', 'layer', media(s) + (s.img2 ? '<img class="alt" src="assets/' + s.img2 + '.jpg" alt="' + s.text2.replace(/"/g, '&quot;') + '">' : ''));
+        s.ov.forEach(function (o) {
+          var d = el('div', o[0] === 'text' ? 'ov-t' : 'ov-e', o[0] === 'text' ? o[3] : '');
+          d.style.left = 100 * o[1] + '%'; d.style.top = 100 * o[2] + '%';
+          if (o[0] === 'ellipse') { d.style.width = 200 * o[3] + '%'; d.style.height = 200 * o[4] + '%' }
+          layer.appendChild(d);
+        });
+        stage.appendChild(layer);
+        var b = el('button', '', '<span>' + s.label + '</span>'); b.type = 'button';
+        b.addEventListener('click', function () { jump(i) });
+        film.appendChild(b);
+      });
+      var m = c.metric, best = m.hb ? Math.max.apply(null, c.ex) : Math.min.apply(null, c.ex);
+      $('g-score').innerHTML = '<span class="s-m">' + m.name + ' on this input (' + (m.hb ? 'higher' : 'lower') + ' is better)</span>' +
+        '<span class="s-v">Agent <b>' + fmt(c.agent, m) + '</b></span>' +
+        (c.tool != null ? '<span class="s-v">Provided tool <b>' + fmt(c.tool, m) + '</b></span>' : '') +
+        '<span class="s-v">Best of ' + c.ex.length + ' existing methods <b>' + fmt(best, m) + '</b></span>';
+      // images that draw the estimate in red over the ground truth in blue get a legend, unless the image carries its own (camera paths)
+      var lg = c.lead.img && /\bin red\b/.test(c.lead.text) && c.title !== 'Visual odometry';
+      $('g-pip').innerHTML = media(c.leadStop) + '<span>' + c.leadStop.label + '</span>' +
+        (lg ? '<div class="lg"><b><i style="background:#42a5f5"></i>Ground truth</b><b><i style="background:#ef4444"></i>Estimate</b></div>' : '');
+      $('g-why').innerHTML = '<b>' + c.title + '.</b> ' + c.why;
+      c.stops = ss; cur = c; shown = -1;
+      if (!SES[c.id] && !c.failed) {
+        var sc2 = document.createElement('script'); sc2.src = 'sessions/' + c.id + '.js';
+        sc2.onerror = function () { c.failed = true };
+        document.head.appendChild(sc2);
+      }
+    }
+
+    function line(e, typed) {
+      var d;
+      if (e[0] === 'm') {
+        d = el('div', 'l m');
+        if (typed) {
+          var t = e[1], n = 0, stepN = Math.max(2, Math.ceil(t.length / 45));
+          d.className = 'l m typing'; clearInterval(typer);
+          typer = setInterval(function () {
+            n += stepN; d.textContent = t.slice(0, n);
+            if (n >= t.length) { clearInterval(typer); d.className = 'l m' }
+          }, 30);
+          d.dataset.full = t;
+        } else d.textContent = e[1];
+        term.appendChild(d);
+      } else {
+        term.appendChild(el('div', 'l c', '<span class="p">$</span> ' + esc(e[1]) + (e[2] ? ' <span class="more">+' + e[2] + ' lines</span>' : '')));
+        if (e[3] || e[4]) term.appendChild(el('div', 'l o' + (e[4] ? ' err' : ''), (e[4] ? 'exit ' + e[4] + '  ' : '') + esc(e[3])));
+      }
+      while (term.children.length > 70) term.removeChild(term.firstChild);
+    }
+    function settle() {
+      clearInterval(typer);
+      var d = term.querySelector('.typing');
+      if (d) { d.textContent = d.dataset.full; d.className = 'l m' }
+    }
+
+    // draws the state at st.pos; animate is true when the replay moved forward by one event
+    function show(animate) {
+      var c = cur, s = session(c), pos = st.pos, N = s ? s.ev.length : 0, k = stopOf(c, pos), sp = c.stops[k];
+      var working = pos >= 0 && pos < N;
+      if (k !== shown) {
+        Array.prototype.forEach.call(stage.children, function (l, i) { l.className = 'layer' + (i === k ? ' on' : '') });
+        shown = k;
+      }
+      var second = k === 2 && !!sp.img2 && !!s && pos >= subAt(s);
+      if (sp.img2) stage.children[k].className = 'layer on' + (second ? ' b' : '');
+      var mark = pos < 0 ? 0 : k === 0 ? 1 : k;
+      Array.prototype.forEach.call(film.children, function (b, i) { b.className = (c.stops[i].bad ? 'bad ' : '') + (i === mark ? 'now' : i < mark ? 'done' : '') });
+      // the output of the existing method stays in the corner throughout
+      $('g-pip').className = 'pip on' + (c.fail ? ' plain' : '');
+      var tag = $('g-tag');
+      tag.textContent = working && k === 0 ? 'Agent, working on the input' : sp.label;
+      tag.className = 'tag ' + (working && k === 0 ? 'agent' : sp.cls);
+      $('g-caption').innerHTML = working && k === 0 ? '<b>Agent.</b> The session has started. The agent reads the task description and inspects the input and its tools.'
+        : '<b' + (sp.bad ? ' class="bad"' : '') + '>' + sp.label + '.</b> ' + cite(second ? sp.text2 : sp.text) +
+          (pos < 0 ? ' <b' + (c.leadStop.bad ? ' class="bad"' : '') + '>' + c.leadStop.label + '.</b> ' + cite(c.leadStop.text) : '');
+
+      if (pos < 0) {
+        term.innerHTML = '';
+        term.appendChild(el('div', 'l wait', 'The input is mounted read-only in a fresh container without internet access.'));
+      } else if (animate && pos < N) {
+        if (pos === 0) term.innerHTML = '';
+        settle(); line(s.ev[pos], true);
+      } else if (animate) {
+        settle();
+      } else {
+        settle(); term.innerHTML = '';
+        for (var i = Math.max(0, Math.min(pos, N - 1) - 40); i <= Math.min(pos, N - 1); i++) line(s.ev[i], false);
+      }
+      var done = 0;
+      if (s) for (var j = 0; j <= Math.min(pos, N - 1); j++) if (s.ev[j][0] === 'c') done++;
+      $('g-bar').style.width = (pos < 0 || !N ? 0 : 100 * Math.min(pos + 1, N) / N) + '%';
+      $('g-status').textContent = 'Codex with GPT-6 Astra. ' + (pos < 0 || !s ? 'Recorded session, not started.'
+        : pos >= N ? 'Finished after ' + s.n + ' commands' + (s.s ? ' and ' + dur(s.s) : '') + '.'
+        : 'Command ' + done + ' of ' + s.n + (s.s ? ', session of ' + dur(s.s) : '') + '.');
+    }
+    function delay() {
+      var c = cur, s = session(c), pos = st.pos;
+      if (pos < 0) return 2500;
+      var N = s.ev.length;
+      if (pos >= N) return 6500;
+      var e = s.ev[pos], d = e[0] === 'm' ? Math.min(4200, 1500 + e[1].length * 16) : Math.max(60, Math.min(220, 8000 / N));
+      if (pos === s.at[0] || pos === s.at[1] || (c.stops[2].img2 && pos === subAt(s))) d += 2600;
+      return d;
+    }
+    function plan() {
+      clearTimeout(timer);
+      if (st.playing && st.vis) timer = setTimeout(tick, delay());
+    }
+    function tick() {
+      var s = session(cur);
+      if (!s) { timer = setTimeout(tick, 250); return }   // the session file is still loading
+      if (s && st.pos >= s.ev.length) { move(1); return }
+      st.pos = st.pos < 0 ? 0 : st.pos + 1; show(true); plan();
+    }
+    function jump(k) {
+      var s = session(cur);
+      if (k >= 1 && !s) return;
+      st.pos = k === 0 ? -2 : k === 1 ? s.at[0] : k === 2 ? s.at[1] : s.ev.length;
+      setPlaying(false); show(false);
+    }
+    function header() {
+      var list = inGroup(st.g), c = list[st.c], pk = $('g-picker');
+      Array.prototype.forEach.call($('g-tabs').children, function (b, i) { b.setAttribute('aria-pressed', i === st.g ? 'true' : 'false') });
+      if (pk.dataset.g !== String(st.g)) {
+        pk.innerHTML = ''; pk.dataset.g = st.g;
+        list.forEach(function (x, i) {
+          var b = el('button', null, '<span class="th"><img src="assets/' + x.panels[0].img + '.jpg" alt="Example ' + (i + 1) + '"></span>'); b.type = 'button';
+          b.addEventListener('click', function () { st.c = i; open() });
+          pk.appendChild(b);
+        });
+      }
+      Array.prototype.forEach.call(pk.children, function (b, i) { b.setAttribute('aria-pressed', i === st.c ? 'true' : 'false') });
+      $('g-where').textContent = 'Example ' + (st.c + 1) + ' of ' + list.length + ', ' + groups[st.g].toLowerCase();
+      return c;
+    }
+    function open() { var c = header(); settle(); build(c); st.pos = -2; show(false); plan() }
+    function move(d) {
+      st.c += d;
+      if (st.c >= inGroup(st.g).length) { st.g = (st.g + 1) % groups.length; st.c = 0 }
+      if (st.c < 0) { st.g = (st.g + groups.length - 1) % groups.length; st.c = inGroup(st.g).length - 1 }
+      open();
+    }
+    function playIcon() {
+      var b = $('g-play'), l = st.playing ? 'Pause' : 'Play';
+      b.setAttribute('aria-label', l); b.title = l;
+      $('g-play-i').setAttribute('d', st.playing ? 'M4 3h3v10H4zM9 3h3v10H9z' : 'M4 2.5v11l9-5.5z');
+    }
+    function setPlaying(p) {
+      st.playing = p;
+      playIcon();
+      if (!p) { clearTimeout(timer); settle() } else plan();
+    }
+    $('g-play').addEventListener('click', function () { setPlaying(!st.playing) });
+    $('g-prev').addEventListener('click', function () { move(-1) });
+    $('g-next').addEventListener('click', function () { move(1) });
+    groups.forEach(function (g, i) {
+      var b = el('button', null, g); b.type = 'button'; b.id = 'g-tab-' + i;
+      b.addEventListener('click', function () { st.g = i; st.c = 0; open() });
+      $('g-tabs').appendChild(b);
+    });
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver(function (e) { st.vis = e[0].isIntersecting; plan() }, { threshold: 0.15 }).observe($('g-work'));
+    }
+    playIcon();
+    if (ALL.length) open();
+  })();
+
+  /* ---------- results ---------- */
+  var MODELS = ['GPT-6 Astra', 'Claude Opus 5.5', 'Gemini 4 Argon', 'Kimi K3.1 Pro'];
+  // task, benchmark, metric, higher is better, strongest existing method, its score, agent scores per model, decimals
+  var ROWS = [
+    ['Relative rotation', 'MegaUnScene', 'MGE', 0, 'VGGT-Ω', 11.99, [7.78, 8.53, 7.03, 10.31], 2],
+    ['Camera intrinsics', 'InFlux', 'fx recall', 1, 'VGGT-Ω', 41.3, [68.3, 56.1, 43.6, 30.4], 1],
+    ['Visual odometry', 'Princeton365', 'Flow AUC', 1, 'DROID-SLAM', 49.1, [53.4, 49.3, 52.1, 46.7], 1],
+    ['Visual odometry', 'Princeton365, hard subset', 'Flow AUC', 1, 'DROID-SLAM', 13.0, [26.0, 18.8, 22.5, 10.9], 1],
+    ['3D point tracking', 'TAPVid-3D', '3D-AJ', 1, 'MoSE3', 19.2, [36.0, 30.9, 30.8, 25.2], 1],
+    ['2D point tracking', 'EgoPoints', 'δavg', 1, 'AllTracker', 58.9, [69.6, 65.0, 66.7, 64.6], 1],
+    ['2D point tracking', 'ITTO-MOSE', 'AJ', 1, 'AllTracker', 43.0, [49.2, 44.9, 47.5, 41.8], 1],
+    ['6D object detection', 'BOP-H3', 'AP', 1, 'PicoPose', 36.5, [77.5, 64.4, 68.6, 33.1], 1],
+    ['6D object pose', 'EgoXtreme, with boxes', 'ADD(-S)', 1, 'PicoPose', 36.3, [60.8, 44.3, 48.6, 30.2], 1],
+    ['6D object pose', 'EgoXtreme, without boxes', 'ADD(-S)', 1, 'PicoPose', 13.7, [45.3, 36.8, 34.0, 20.3], 1],
+    ['Human motion', 'EMDB-2', 'W-MPJPE', 0, 'DuoMo', 171.6, [132.4, 139.0, 138.0, 172.4], 1],
+    ['Metric depth', 'HAMMER', 'δ1', 1, 'MoGe-2', 68.6, [68.6, 74.3, 66.4, 68.9], 1],
+    ['Metric depth', 'DIODE', 'δ1', 1, 'MoGe-3', 74.8, [76.6, 79.4, 79.1, 77.2], 1],
+    ['Stereo matching', 'LayeredFlow', 'EPE', 0, 'S²M²', 4.29, [0.87, 1.27, 1.36, 6.97], 2],
+    ['Optical flow', 'LayeredFlow', 'EPE', 0, 'WAFT', 12.77, [2.21, 6.03, 6.02, 17.86], 2],
+    ['Dynamic view synthesis', 'NVIDIA Dynamic Scenes', 'PSNR', 1, 'SplineGS', 27.21, [28.03, 27.60, 27.13, 26.29], 2],
+    ['Static view synthesis', 'Mip-NeRF 360, 12 views', 'PSNR', 1, 'StereoGS', 20.51, [21.66, 21.61, 20.96, 19.51], 2],
+    ['Static view synthesis', 'Mip-NeRF 360, 24 views', 'PSNR', 1, 'StereoGS', 24.25, [25.22, 25.17, 24.77, 22.81], 2]
+  ];
+  // the axis is logarithmic and fixed for all language models; the bars stop at 76% of the track to leave room for their labels
+  var LO = Math.log(0.6), HI = Math.log(6);
+  var pos = function (f) { return 76 * (Math.log(Math.min(Math.max(f, 0.6), 6)) - LO) / (HI - LO) };
+  var state = { model: 0 }, parts = [], ready = false;
+  function factor(r, m) { return r[3] ? r[6][m] / r[5] : r[5] / r[6][m] }
+  function label(r, m) {
+    var a = r[6][m], b = r[5], f = factor(r, m);
+    if (r[2] === 'PSNR') { var d = a - b; return (d >= 0 ? '+' : '−') + Math.abs(d).toFixed(2) + ' dB' }
+    if (f >= 1.5 || !r[3]) return f.toFixed(1) + '×';   // an error metric is always given as a factor, since a negative percentage would read as a loss
+    var p = Math.round(100 * (a - b) / b);
+    return (p > 0 ? '+' : p < 0 ? '−' : '') + Math.abs(p) + '%';
+  }
+  // the rows of a chart are built once, ordered by the improvement with the first language model, so that the bars move in place
+  // view synthesis is reported as a gain in dB, so its three benchmarks form a group of their own with a linear axis
+  function buildChart(chart, models) {
+    var p1 = pos(1), parts = [], isDb = function (i) { return ROWS[i][2] === 'PSNR' };
+    var gains = [0, 1.25];
+    ROWS.forEach(function (r) { if (r[2] === 'PSNR') models.forEach(function (m) { gains.push(r[6][m] - r[5]) }) });
+    var dlo = Math.min.apply(null, gains), dhi = Math.max.apply(null, gains);
+    if (dlo < 0) dlo -= 0.1;
+    var dpos = function (d) { return 76 * (d - dlo) / (dhi - dlo) };
+    function head(cls, name, ticks) {
+      var h = el('div', 'row head' + cls), ht = el('div', 'track');
+      h.appendChild(el('div', 'name', name));
+      ticks.forEach(function (t) { var k = el('span', 'tick', t[1]); k.style.left = t[0] + '%'; ht.appendChild(k) });
+      h.appendChild(ht);
+      chart.appendChild(h);
+    }
+    function row(i, zero, grid) {
+      var r = ROWS[i], row = el('div', 'row');
+      row.appendChild(el('div', 'name', r[0] + '<span>' + cite(r[1]) + ', ' + r[2] + ' ' + (r[3] ? '↑' : '↓') + '</span>'));
+      var tr = el('div', 'track');
+      grid.forEach(function (x) { var g = el('span', 'grid'); g.style.left = x + '%'; tr.appendChild(g) });
+      var one = el('span', 'one'); one.style.left = zero + '%'; tr.appendChild(one);
+      var bar = el('span', 'bar'); bar.style.left = zero + '%'; bar.style.width = '0'; tr.appendChild(bar);
+      var end = el('span', 'end'); end.style.left = zero + '%'; tr.appendChild(end);
+      row.appendChild(tr);
+      chart.appendChild(row);
+      parts.push({ r: r, row: row, bar: bar, end: end, zero: zero, at: isDb(i) ? function (m) { return dpos(r[6][m] - r[5]) } : function (m) { return pos(factor(r, m)) } });
+    }
+    var all = ROWS.map(function (r, i) { return i });
+    var ratio = all.filter(function (i) { return !isDb(i) }).sort(function (a, b) { return factor(ROWS[b], 0) - factor(ROWS[a], 0) });
+    var db = all.filter(isDb).sort(function (a, b) { return (ROWS[b][6][0] - ROWS[b][5]) - (ROWS[a][6][0] - ROWS[a][5]) });
+    var ticks = [1, 2, 4].map(function (t) { return [pos(t), t + '×'] });
+    // left column, nine benchmarks; right column, six benchmarks and the view synthesis group
+    head('', '', ticks);
+    ratio.slice(0, 9).forEach(function (i) { row(i, p1, [pos(2), pos(4)]) });
+    chart.appendChild(el('div', 'fill'));
+    head(' second', '', ticks);
+    ratio.slice(9).forEach(function (i) { row(i, p1, [pos(2), pos(4)]) });
+    head(' db', 'Gain in PSNR', [[dpos(0), '0'], [dpos(0.5), '+0.5'], [dpos(1), '+1 dB']]);
+    db.forEach(function (i) { row(i, dpos(0), [dpos(0.5), dpos(1)]) });
+    return parts;
+  }
+  function drawChart(parts, m) {
+    parts.forEach(function (p) {
+      var r = p.r, a = r[6][m], b = r[5], worse = r[3] ? a < b : a > b, pf = p.at(m);
+      p.row.title = r[0] + ', ' + r[1] + ' (' + r[2] + ', ' + (r[3] ? 'higher' : 'lower') + ' is better). ' + r[4] + ' ' + b.toFixed(r[7]) + ', agent ' + a.toFixed(r[7]) + '.';
+      p.bar.className = 'bar' + (worse ? ' loss' : '');
+      p.bar.style.left = Math.min(p.zero, pf) + '%'; p.bar.style.width = Math.abs(pf - p.zero) + '%';
+      p.end.className = 'end' + (worse ? ' loss' : '');
+      p.end.style.left = Math.max(p.zero, pf) + '%'; p.end.textContent = label(r, m);
+    });
+  }
+  var WINS = MODELS.map(function (n, m) { var w = 0; ROWS.forEach(function (r) { if (r[3] ? r[6][m] > r[5] : r[6][m] < r[5]) w++ }); return w });
+
+  // top of the page, the first language model only
+  var top = buildChart($('chart'), [0]);
+  $('summary').textContent = 'Each bar shows how many times more accurate the agent is than the strongest existing method, on a logarithmic axis. View synthesis is shown separately, as the gain in PSNR. With ' + MODELS[0] + ', the agent is more accurate on ' + WINS[0] + ' of 18 benchmarks.';
+
+  // results, one bar per language model and the chart of the selected one
+  var sumBars = MODELS.map(function (n, m) {
+    var row = el('div', 'row'), tr = el('div', 'track');
+    row.appendChild(el('div', 'name', n));
+    var bar = el('span', 'bar'); bar.style.left = '0'; bar.style.width = '0'; tr.appendChild(bar);
+    var end = el('span', 'end', WINS[m] + ' of 18'); end.style.left = '0'; tr.appendChild(end);
+    row.appendChild(tr);
+    $('models-sum').appendChild(row);
+    return { bar: bar, end: end, w: 76 * WINS[m] / 18 };
+  });
+  var detail = buildChart($('models'), [0, 1, 2, 3]);
+  tabs($('model-tabs'), MODELS, function (i) { drawChart(detail, i) }, 0);
+  setTimeout(function () {
+    drawChart(top, 0); drawChart(detail, 0);
+    sumBars.forEach(function (s) { s.bar.style.width = s.w + '%'; s.end.style.left = s.w + '%' });
+  }, 80);
+
+})();
+</script>
